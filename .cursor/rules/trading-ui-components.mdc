@@ -1,0 +1,228 @@
+---
+description: Trading UI components and 3Commas-style interface patterns
+---
+
+# Trading UI Components Rules
+
+## 3Commas 스타일 트레이딩 인터페이스 가이드
+
+### Layout Structure
+```typescript
+// 메인 트레이딩 대시보드 레이아웃
+interface TradingLayoutProps {
+  children: React.ReactNode;
+}
+
+const TradingLayout: React.FC<TradingLayoutProps> = ({ children }) => {
+  return (
+    <div className="h-screen flex flex-col bg-gray-900 text-white">
+      <Header />
+      <div className="flex flex-1 overflow-hidden">
+        <Sidebar />
+        <main className="flex-1 overflow-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+};
+```
+
+### Dashboard Components
+
+#### 1. 잔고 및 수익 현황 카드
+```typescript
+interface BalanceCardProps {
+  totalBalance: number;
+  availableBalance: number;
+  profit: number;
+  loss: number;
+  profitPercentage: number;
+}
+
+const BalanceCard: React.FC<BalanceCardProps> = ({
+  totalBalance,
+  availableBalance,
+  profit,
+  loss,
+  profitPercentage
+}) => {
+  return (
+    <div className="bg-gray-800 rounded-lg p-6 space-y-4">
+      <div className="flex justify-between items-center">
+        <h3 className="text-lg font-semibold">포트폴리오</h3>
+        <div className={`text-sm px-2 py-1 rounded ${
+          profitPercentage >= 0 ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'
+        }`}>
+          {profitPercentage >= 0 ? '+' : ''}{profitPercentage.toFixed(2)}%
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <p className="text-gray-400 text-sm">총 잔고</p>
+          <p className="text-xl font-bold">${totalBalance.toLocaleString()}</p>
+        </div>
+        <div>
+          <p className="text-gray-400 text-sm">사용 가능</p>
+          <p className="text-xl font-bold">${availableBalance.toLocaleString()}</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+```
+
+#### 2. 실시간 로그 컴포넌트
+```typescript
+interface LogEntry {
+  id: string;
+  timestamp: Date;
+  type: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+  symbol?: string;
+}
+
+const TradingLog: React.FC<{ logs: LogEntry[] }> = ({ logs }) => {
+  return (
+    <div className="bg-gray-800 rounded-lg p-4 h-64 overflow-y-auto">
+      <h3 className="text-lg font-semibold mb-4">거래 로그</h3>
+      <div className="space-y-2">
+        {logs.map((log) => (
+          <div key={log.id} className="flex items-center space-x-2 text-sm">
+            <span className="text-gray-400">
+              {log.timestamp.toLocaleTimeString()}
+            </span>
+            <span className={`w-2 h-2 rounded-full ${
+              log.type === 'success' ? 'bg-green-400' :
+              log.type === 'error' ? 'bg-red-400' :
+              log.type === 'warning' ? 'bg-yellow-400' : 'bg-blue-400'
+            }`} />
+            <span>{log.message}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+```
+
+### Strategy Setting Components
+
+#### 3. 차트 컨테이너 (TradingView 스타일)
+```typescript
+import { useEffect, useRef } from 'react';
+
+interface ChartContainerProps {
+  symbol: string;
+  interval: string;
+  height?: number;
+}
+
+const ChartContainer: React.FC<ChartContainerProps> = ({
+  symbol,
+  interval,
+  height = 600
+}) => {
+  const chartRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // TradingView 또는 Chart.js 초기화
+    if (chartRef.current) {
+      // 차트 라이브러리 초기화 로직
+    }
+  }, [symbol, interval]);
+
+  return (
+    <div className="bg-gray-800 rounded-lg p-4">
+      <div className="flex justify-between items-center mb-4">
+        <h3 className="text-lg font-semibold">{symbol} 차트</h3>
+        <div className="flex space-x-2">
+          {['1m', '5m', '15m', '1h', '4h', '1d'].map((timeframe) => (
+            <button
+              key={timeframe}
+              className={`px-3 py-1 rounded text-sm ${
+                interval === timeframe
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              }`}
+            >
+              {timeframe}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        ref={chartRef}
+        className="w-full bg-gray-900 rounded"
+        style={{ height: `${height}px` }}
+      />
+    </div>
+  );
+};
+```
+
+#### 4. 전략 설정 패널
+```typescript
+interface StrategySettingsProps {
+  strategy: TradingStrategy;
+  onUpdate: (strategy: TradingStrategy) => void;
+}
+
+const StrategySettings: React.FC<StrategySettingsProps> = ({
+  strategy,
+  onUpdate
+}) => {
+  return (
+    <div className="bg-gray-800 rounded-lg p-6">
+      <h3 className="text-lg font-semibold mb-4">전략 설정</h3>
+
+      <div className="space-y-4">
+        {/* 기본 설정 */}
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium mb-2">거래 금액</label>
+            <input
+              type="number"
+              className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500"
+              placeholder="거래할 금액을 입력하세요"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-2">손절가 (%)</label>
+            <input
+              type="number"
+              className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500"
+              placeholder="손절가를 입력하세요"
+            />
+          </div>
+        </div>
+
+        {/* 고급 설정 토글 */}
+        <div className="border-t border-gray-700 pt-4">
+          <button className="flex items-center justify-between w-full text-left">
+            <span className="font-medium">고급 설정</span>
+            <ChevronDownIcon className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+```
+
+### Design System
+- **Color Palette**: Gray-900 배경, Gray-800 카드, Blue-500 액센트
+- **Typography**: 제목은 font-semibold, 본문은 기본 weight
+- **Spacing**: Tailwind의 4px 단위 시스템 활용
+- **Animation**: hover, focus 상태에 부드러운 transition 적용
+
+### Responsive Design
+- **Desktop First**: 주요 타겟이 데스크톱 트레이더
+- **Mobile**: 핵심 기능만 간소화하여 제공
+- **Tablet**: 차트와 설정을 세로로 배치
+
+### Data Visualization
+- **Real-time Charts**: TradingView 또는 Chart.js 활용
+- **Performance Metrics**: 수익률, 샤프 비율 등 시각화
+- **Progress Indicators**: 백테스트 진행률, 전략 실행 상태

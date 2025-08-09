@@ -1,0 +1,76 @@
+---
+globs: *.tsx,*.ts,*.jsx,*.js
+description: Frontend development rules for React TypeScript TailwindCSS
+---
+
+# Frontend Development Rules
+
+## React + TypeScript + TailwindCSS 개발 가이드
+
+### Component Structure
+- **함수형 컴포넌트**와 **React Hooks** 사용
+- **TypeScript**로 모든 컴포넌트 타입 정의
+- **Props interface**는 컴포넌트 위에 정의
+
+```typescript
+interface TradingDashboardProps {
+  balance: number;
+  profit: number;
+  loss: number;
+  fees: number;
+}
+
+const TradingDashboard: React.FC<TradingDashboardProps> = ({
+  balance,
+  profit,
+  loss,
+  fees
+}) => {
+  return (
+    <div className="grid grid-cols-4 gap-4 p-6">
+      {/* 컴포넌트 내용 */}
+    </div>
+  );
+};
+```
+
+### TailwindCSS Guidelines
+- **Utility-first** 접근법 사용
+- **Custom components**는 `@apply` 지시어로 생성
+- **Dark mode** 지원을 위한 `dark:` 접두사 활용
+- **Responsive design**을 위한 `sm:`, `md:`, `lg:`, `xl:` 사용
+
+### State Management
+- **Local state**: `useState`, `useReducer`
+- **Global state**: Zustand 또는 Redux Toolkit 사용
+- **Server state**: React Query 또는 SWR 사용
+
+### Folder Structure Rules
+```
+src/
+├── components/
+│   ├── ui/              # 기본 UI 컴포넌트 (Button, Input, Card 등)
+│   ├── charts/          # 차트 관련 컴포넌트
+│   ├── trading/         # 트레이딩 관련 컴포넌트
+│   └── layout/          # 레이아웃 컴포넌트
+├── pages/
+│   ├── Trading/         # 매매 화면
+│   ├── Strategy/        # 전략 세팅 화면
+│   └── Backtest/        # 백테스팅 화면
+├── hooks/               # 커스텀 훅
+├── types/               # TypeScript 타입 정의
+├── services/            # API 호출 서비스
+└── utils/               # 유틸리티 함수
+```
+
+### Performance Optimization
+- **React.memo**로 불필요한 리렌더링 방지
+- **useMemo**, **useCallback** 활용
+- **Code splitting**으로 번들 크기 최적화
+- **Virtual scrolling**으로 대량 데이터 처리
+
+### 3Commas Style UI Components
+- **Grid layout**으로 차트와 설정창 배치
+- **Collapsible panels** 구현
+- **Real-time data** 업데이트를 위한 WebSocket 연동
+- **Drag & drop** 기능으로 사용자 경험 향상

@@ -1,0 +1,292 @@
+---
+description: Backtesting system implementation patterns and UI components
+---
+
+# Backtesting System Rules
+
+## 백테스팅 시스템 구현 가이드
+
+### Backend Implementation
+
+#### 1. 백테스팅 엔진
+```python
+from dataclasses import dataclass
+from datetime import datetime
+from typing import List, Dict, Any
+import pandas as pd
+
+@dataclass
+class BacktestResult:
+    initial_balance: float
+    final_balance: float
+    total_return: float
+    total_return_pct: float
+    max_drawdown: float
+    sharpe_ratio: float
+    win_rate: float
+    total_trades: int
+    trades: List[Dict[str, Any]]
+
+class BacktestEngine:
+    def __init__(self, initial_balance: float = 10000):
+        self.initial_balance = initial_balance
+        self.balance = initial_balance
+        self.positions = {}
+        self.trades = []
+        self.equity_curve = []
+
+    def run_backtest(
+        self,
+        strategy: 'TradingStrategy',
+        data: pd.DataFrame,
+        start_date: datetime,
+        end_date: datetime
+    ) -> BacktestResult:
+        """백테스트 실행"""
+
+        # 데이터 필터링
+        filtered_data = data[
+            (data.index >= start_date) & (data.index <= end_date)
+        ]
+
+        for timestamp, row in filtered_data.iterrows():
+            # 전략 신호 생성
+            signal = strategy.generate_signal(row, self.positions)
+
+            # 주문 실행
+            if signal:
+                self._execute_trade(signal, row, timestamp)
+
+            # 포트폴리오 가치 계산
+            portfolio_value = self._calculate_portfolio_value(row)
+            self.equity_curve.append({
+                'timestamp': timestamp,
+                'value': portfolio_value
+            })
+
+        return self._calculate_results()
+
+    def _execute_trade(self, signal: Dict, market_data: pd.Series, timestamp):
+        """거래 실행"""
+        symbol = signal['symbol']
+        side = signal['side']  # 'BUY' or 'SELL'
+        quantity = signal['quantity']
+        price = market_data['close']
+
+        # 수수료 계산 (0.1%)
+        commission = quantity * price * 0.001
+
+        if side == 'BUY':
+            cost = quantity * price + commission
+            if self.balance >= cost:
+                self.balance -= cost
+                self.positions[symbol] = self.positions.get(symbol, 0) + quantity
+
+        elif side == 'SELL':
+            if self.positions.get(symbol, 0) >= quantity:
+                revenue = quantity * price - commission
+                self.balance += revenue
+                self.positions[symbol] -= quantity
+
+        # 거래 기록
+        self.trades.append({
+            'timestamp': timestamp,
+            'symbol': symbol,
+            'side': side,
+            'quantity': quantity,
+            'price': price,
+            'commission': commission
+        })
+```
+
+#### 2. 백테스팅 API
+```python
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+class BacktestViewSet(viewsets.ViewSet):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @action(detail=False, methods=['post'])
+    def run_backtest(self, request):
+        """백테스트 실행"""
+        serializer = BacktestRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # 백테스트 실행 (비동기)
+        task = run_backtest_task.delay(
+            user_id=request.user.id,
+            strategy_id=serializer.validated_data['strategy_id'],
+            start_date=serializer.validated_data['start_date'],
+            end_date=serializer.validated_data['end_date'],
+            initial_balance=serializer.validated_data.get('initial_balance', 10000)
+        )
+
+        return Response({
+            'task_id': task.id,
+            'status': 'started'
+        })
+
+    @action(detail=False, methods=['get'])
+    def backtest_status(self, request):
+        """백테스트 상태 조회"""
+        task_id = request.query_params.get('task_id')
+        if not task_id:
+            return Response({'error': 'task_id required'}, status=400)
+
+        result = AsyncResult(task_id)
+
+        return Response({
+            'status': result.status,
+            'result': result.result if result.ready() else None
+        })
+```
+
+### Frontend Implementation
+
+#### 1. 백테스트 설정 컴포넌트
+```typescript
+interface BacktestConfigProps {
+  strategies: TradingStrategy[];
+  onRunBacktest: (config: BacktestConfig) => void;
+}
+
+const BacktestConfig: React.FC<BacktestConfigProps> = ({
+  strategies,
+  onRunBacktest
+}) => {
+  const [config, setConfig] = useState<BacktestConfig>({
+    strategyId: '',
+    startDate: '',
+    endDate: '',
+    initialBalance: 10000,
+    symbols: ['BTCUSDT']
+  });
+
+  return (
+    <div className="bg-gray-800 rounded-lg p-6 space-y-4">
+      <h3 className="text-lg font-semibold">백테스트 설정</h3>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium mb-2">전략 선택</label>
+          <select
+            value={config.strategyId}
+            onChange={(e) => setConfig({...config, strategyId: e.target.value})}
+            className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600"
+          >
+            <option value="">전략을 선택하세요</option>
+            {strategies.map((strategy) => (
+              <option key={strategy.id} value={strategy.id}>
+                {strategy.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-2">초기 자본</label>
+          <input
+            type="number"
+            value={config.initialBalance}
+            onChange={(e) => setConfig({...config, initialBalance: Number(e.target.value)})}
+            className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-2">시작 날짜</label>
+          <input
+            type="date"
+            value={config.startDate}
+            onChange={(e) => setConfig({...config, startDate: e.target.value})}
+            className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-2">종료 날짜</label>
+          <input
+            type="date"
+            value={config.endDate}
+            onChange={(e) => setConfig({...config, endDate: e.target.value})}
+            className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600"
+          />
+        </div>
+      </div>
+
+      <button
+        onClick={() => onRunBacktest(config)}
+        className="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded transition-colors"
+      >
+        백테스트 시작
+      </button>
+    </div>
+  );
+};
+```
+
+#### 2. 백테스트 결과 시각화
+```typescript
+interface BacktestResultsProps {
+  results: BacktestResult;
+  equityCurve: EquityPoint[];
+}
+
+const BacktestResults: React.FC<BacktestResultsProps> = ({
+  results,
+  equityCurve
+}) => {
+  return (
+    <div className="space-y-6">
+      {/* 성과 요약 */}
+      <div className="grid grid-cols-4 gap-4">
+        <MetricCard
+          title="총 수익률"
+          value={`${results.totalReturnPct.toFixed(2)}%`}
+          color={results.totalReturnPct >= 0 ? 'green' : 'red'}
+        />
+        <MetricCard
+          title="최대 손실"
+          value={`${results.maxDrawdown.toFixed(2)}%`}
+          color="red"
+        />
+        <MetricCard
+          title="샤프 비율"
+          value={results.sharpeRatio.toFixed(2)}
+          color={results.sharpeRatio >= 1 ? 'green' : 'yellow'}
+        />
+        <MetricCard
+          title="승률"
+          value={`${results.winRate.toFixed(1)}%`}
+          color={results.winRate >= 50 ? 'green' : 'red'}
+        />
+      </div>
+
+      {/* 수익률 곡선 차트 */}
+      <div className="bg-gray-800 rounded-lg p-6">
+        <h3 className="text-lg font-semibold mb-4">수익률 곡선</h3>
+        <EquityCurveChart data={equityCurve} />
+      </div>
+
+      {/* 거래 내역 */}
+      <div className="bg-gray-800 rounded-lg p-6">
+        <h3 className="text-lg font-semibold mb-4">거래 내역</h3>
+        <TradeHistoryTable trades={results.trades} />
+      </div>
+    </div>
+  );
+};
+```
+
+### Performance Optimization
+- **데이터 캐싱**: 자주 사용되는 시장 데이터 캐시
+- **병렬 처리**: 여러 전략 동시 백테스트
+- **메모리 최적화**: 대용량 데이터 스트리밍 처리
+- **결과 캐싱**: 동일 조건 백테스트 결과 재사용
+
+### Validation Rules
+- **데이터 품질**: 결측값, 이상값 검증
+- **전략 유효성**: 파라미터 범위 검증
+- **기간 제한**: 백테스트 기간 합리성 확인
+- **자본 검증**: 초기 자본 최소값 설정

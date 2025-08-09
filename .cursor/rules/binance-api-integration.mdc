@@ -1,0 +1,130 @@
+---
+description: Binance API integration patterns and best practices
+---
+
+# Binance API Integration Rules
+
+## 바이낸스 API 연동 가이드
+
+### API Client Setup
+```python
+from binance import Client
+from django.conf import settings
+import logging
+
+class BinanceService:
+    def __init__(self, api_key=None, api_secret=None, testnet=False):
+        self.api_key = api_key or settings.BINANCE_API_KEY
+        self.api_secret = api_secret or settings.BINANCE_API_SECRET
+        self.client = Client(
+            self.api_key,
+            self.api_secret,
+            testnet=testnet
+        )
+        self.logger = logging.getLogger(__name__)
+
+    def get_account_info(self):
+        """계정 정보 조회"""
+        try:
+            return self.client.get_account()
+        except Exception as e:
+            self.logger.error(f"Failed to get account info: {e}")
+            raise
+```
+
+### Rate Limiting & Error Handling
+- **API 호출 제한** 준수 (1200 requests/minute)
+- **Exponential Backoff** 재시도 로직
+- **Exception Handling** 세분화
+
+```python
+import time
+from functools import wraps
+
+def rate_limit_decorator(calls_per_minute=1200):
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Rate limiting 로직
+            time.sleep(60 / calls_per_minute)
+            return func(*args, **kwargs)
+        return wrapper
+    return decorator
+
+@rate_limit_decorator()
+def place_order(self, symbol, side, quantity, price=None):
+    """주문 실행"""
+    try:
+        if price:
+            return self.client.order_limit(
+                symbol=symbol,
+                side=side,
+                quantity=quantity,
+                price=price
+            )
+        else:
+            return self.client.order_market(
+                symbol=symbol,
+                side=side,
+                quantity=quantity
+            )
+    except BinanceAPIException as e:
+        self.logger.error(f"Order failed: {e}")
+        raise
+```
+
+### WebSocket Data Streams
+- **실시간 시세** 수신
+- **계정 업데이트** 스트림
+- **주문 체결** 알림
+
+```python
+from binance import ThreadedWebsocketManager
+
+class BinanceWebSocketService:
+    def __init__(self, api_key, api_secret):
+        self.twm = ThreadedWebsocketManager(api_key=api_key, api_secret=api_secret)
+        self.twm.start()
+
+    def start_kline_socket(self, symbol, interval, callback):
+        """캔들스틱 데이터 스트림"""
+        return self.twm.start_kline_socket(
+            callback=callback,
+            symbol=symbol,
+            interval=interval
+        )
+
+    def start_user_socket(self, callback):
+        """사용자 데이터 스트림"""
+        return self.twm.start_user_socket(callback=callback)
+```
+
+### Data Models
+```python
+class CoinPrice(BaseModel):
+    symbol = models.CharField(max_length=20)
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    volume = models.DecimalField(max_digits=20, decimal_places=8)
+    timestamp = models.DateTimeField()
+
+class Trade(BaseModel):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    symbol = models.CharField(max_length=20)
+    side = models.CharField(max_length=4)  # BUY/SELL
+    quantity = models.DecimalField(max_digits=20, decimal_places=8)
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    commission = models.DecimalField(max_digits=20, decimal_places=8)
+    order_id = models.CharField(max_length=50)
+    status = models.CharField(max_length=20)
+```
+
+### Security Best Practices
+- **API 키** 환경변수 저장
+- **IP 제한** 설정 권장
+- **읽기 전용** 권한으로 시작
+- **Testnet** 환경에서 개발 및 테스트
+
+### Testing Strategy
+- **Mock API** 응답으로 단위 테스트
+- **Testnet** 환경에서 통합 테스트
+- **실제 거래 전** 종합 테스트 필수

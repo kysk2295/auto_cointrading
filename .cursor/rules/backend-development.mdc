@@ -1,0 +1,117 @@
+---
+globs: *.py
+description: Django backend development rules and patterns
+---
+
+# Django Backend Development Rules
+
+## Django REST Framework 개발 가이드
+
+### Project Structure
+```python
+# settings.py 구조
+INSTALLED_APPS = [
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'rest_framework',
+    'corsheaders',
+    'channels',  # WebSocket 지원
+    'apps.accounts',
+    'apps.trading',
+    'apps.strategies',
+    'apps.binance',
+]
+```
+
+### Model Design Patterns
+- **Abstract Base Model** 사용으로 공통 필드 관리
+- **Related Names** 명시적 정의
+- **Custom Managers** 활용
+
+```python
+from django.db import models
+from django.contrib.auth.models import AbstractUser
+
+class BaseModel(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+class TradingStrategy(BaseModel):
+    name = models.CharField(max_length=100)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='strategies')
+    parameters = models.JSONField(default=dict)
+    is_active = models.BooleanField(default=False)
+```
+
+### API Design
+- **ViewSet** 기반 API 설계
+- **Serializer** 검증 로직 구현
+- **Permission Classes** 세분화
+
+```python
+from rest_framework import viewsets, permissions
+from rest_framework.decorators import action
+
+class TradingStrategyViewSet(viewsets.ModelViewSet):
+    serializer_class = TradingStrategySerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return TradingStrategy.objects.filter(user=self.request.user)
+
+    @action(detail=True, methods=['post'])
+    def start_trading(self, request, pk=None):
+        strategy = self.get_object()
+        # 트레이딩 시작 로직
+        return Response({'status': 'started'})
+```
+
+### Celery Task Management
+- **비동기 작업**을 위한 Celery 사용
+- **정기적인 작업**을 위한 Celery Beat
+
+```python
+from celery import shared_task
+from .models import TradingStrategy
+
+@shared_task
+def execute_trading_strategy(strategy_id):
+    """트레이딩 전략 실행"""
+    try:
+        strategy = TradingStrategy.objects.get(id=strategy_id)
+        # 바이낸스 API 호출 및 거래 실행
+        return {'success': True, 'strategy_id': strategy_id}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+```
+
+### WebSocket Implementation
+- **Django Channels**로 실시간 데이터 제공
+- **Consumer** 클래스로 WebSocket 연결 관리
+
+```python
+import json
+from channels.generic.websocket import AsyncWebsocketConsumer
+
+class TradingConsumer(AsyncWebsocketConsumer):
+    async def connect(self):
+        self.user = self.scope["user"]
+        await self.channel_layer.group_add("trading", self.channel_name)
+        await self.accept()
+
+    async def trading_update(self, event):
+        await self.send(text_data=json.dumps(event["data"]))
+```
+
+### Security & Authentication
+- **JWT Token** 기반 인증
+- **API Rate Limiting** 구현
+- **환경변수**로 민감 정보 관리
+
+### Database Optimization
+- **Database Indexing** 최적화
+- **Query Optimization** (select_related, prefetch_related)
+- **Connection Pooling** 설정
